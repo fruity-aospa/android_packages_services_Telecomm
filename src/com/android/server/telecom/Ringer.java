@@ -1056,10 +1056,41 @@ public class Ringer {
         }
     }
 
+    // Character presets use the HAL's calibrated primitives; intensity is scaled by usage.
+    private static VibrationEffect createCharacterPattern(Vibrator vibrator, int pattern,
+            int initialDelayMs) {
+        if (pattern < 0 || pattern > 3) {
+            return null;
+        }
+        final int primitive = pattern == 0
+                ? VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+                : VibrationEffect.Composition.PRIMITIVE_CLICK;
+        if (!vibrator.areAllPrimitivesSupported(primitive)) {
+            return null;
+        }
+        final VibrationEffect.Composition composition = VibrationEffect.startComposition()
+                .addPrimitive(primitive, pattern == 3 ? 0.7f : 1.0f, initialDelayMs);
+        if (pattern == 2 || pattern == 3) {
+            // Existing HAL double pulse starts 70 ms apart. Accent uses a 100 ms pause.
+            final int delayMs = pattern == 3 ? 100
+                    : Math.max(0, 70 - vibrator.getPrimitiveDurations(primitive)[0]);
+            composition.addPrimitive(primitive, 1.0f, delayMs);
+        }
+        return composition.compose();
+    }
+
     private void updateVibrationPattern() {
         final int pattern = Settings.System.getInt(
                 mContext.getContentResolver(), RINGTONE_VIBRATION_PATTERN, 0);
         if (mUseSimplePattern) {
+            final Vibrator vibrator = mVibrator.getVibrator();
+            final VibrationEffect characterPattern =
+                    createCharacterPattern(vibrator, pattern - 5, 0);
+            if (characterPattern != null) {
+                mDefaultVibrationEffect = VibrationEffect.createRepeatingEffect(characterPattern,
+                        createCharacterPattern(vibrator, pattern - 5, 1000));
+                return;
+            }
             switch (pattern) {
                 case 1:
                     mDefaultVibrationEffect = mVibrationEffectProxy.createWaveform(DZZZ_DA_VIBRATION_PATTERN,
